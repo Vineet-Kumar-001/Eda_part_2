@@ -1,156 +1,191 @@
 import os
+import logging
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 
 # ---------------------------------------------------------
-# 📁 Create folder for saving PNGs
+# ⚙️ CONFIGURATION
 # ---------------------------------------------------------
-output_path = os.path.join(os.getcwd(), "plots")
-os.makedirs(output_path, exist_ok=True)
+sns.set_style("whitegrid")
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+
+
+# ---------------------------------------------------------
+# 📁 Create output folder
+# ---------------------------------------------------------
+def create_output_folder(folder_name="plots"):
+    path = os.path.join(os.getcwd(), folder_name)
+    os.makedirs(path, exist_ok=True)
+    return path
+
 
 # ---------------------------------------------------------
 # 📌 Load dataset
 # ---------------------------------------------------------
-file_path = r"enter your file location "
-ipl_auction_df = pd.read_csv(file_path)
+def load_data(file_path: str) -> pd.DataFrame:
+    try:
+        df = pd.read_csv(file_path)
+        logging.info("Dataset loaded successfully ✅")
+        return df
+    except Exception as e:
+        logging.error(f"Error loading dataset ❌: {e}")
+        raise
+
 
 # ---------------------------------------------------------
 # 📌 Basic inspection
 # ---------------------------------------------------------
-print(ipl_auction_df.info())
-print(ipl_auction_df.head())
-print(ipl_auction_df.describe())
-print(ipl_auction_df.isnull().sum())
+def inspect_data(df: pd.DataFrame):
+    logging.info("\n" + str(df.info()))
+    logging.info("\n" + str(df.head()))
+    logging.info("\n" + str(df.describe()))
+    logging.info("\nMissing values:\n" + str(df.isnull().sum()))
 
 
 # ---------------------------------------------------------
-# 📌 Clean a column
+# 📌 Data preprocessing
 # ---------------------------------------------------------
-ipl_auction_df.drop('Sl.NO.', axis=1, inplace=True)
+def preprocess(df: pd.DataFrame) -> pd.DataFrame:
 
-# ---------------------------------------------------------
-# 📌 Create premium column
-# ---------------------------------------------------------
-ipl_auction_df['Premium'] = (
-    ipl_auction_df['SOLD PRICE'] - ipl_auction_df['BASE PRICE']
-)
+    # Drop unnecessary column
+    if 'Sl.NO.' in df.columns:
+        df = df.drop(columns=['Sl.NO.'])
 
-# ---------------------------------------------------------
-# 📌 Grouping
-# ---------------------------------------------------------
-Soldprice_by_age = (
-    ipl_auction_df.groupby('AGE')['SOLD PRICE']
-    .mean()
-    .reset_index()
-)
+    # Create Premium column
+    df['Premium'] = df['SOLD PRICE'] - df['BASE PRICE']
 
-Soldprice_by_age_role = (
-    ipl_auction_df.groupby(['AGE', 'PLAYING ROLE'])['SOLD PRICE']
-    .mean()
-    .reset_index()
-)
+    return df
+
 
 # ---------------------------------------------------------
-# 📌 Merge & compute change
+# 📊 Feature Engineering
 # ---------------------------------------------------------
-Soldprice_Comparison = Soldprice_by_age_role.merge(
-    Soldprice_by_age, on='AGE', how='outer'
-)
-Soldprice_Comparison.rename(
-    columns={
-        'SOLD PRICE_x': 'SOLD_PRICE_AGE_ROLE',
-        'SOLD PRICE_y': 'SOLD_PRICE_AGE'
-    },
-    inplace=True
-)
+def create_grouped_data(df):
 
-Soldprice_Comparison['Change'] = (
-    (Soldprice_Comparison['SOLD_PRICE_AGE_ROLE'] -
-     Soldprice_Comparison['SOLD_PRICE_AGE']) /
-    Soldprice_Comparison['SOLD_PRICE_AGE']
-)
+    age_price = df.groupby('AGE')['SOLD PRICE'].mean().reset_index()
+
+    age_role_price = (
+        df.groupby(['AGE', 'PLAYING ROLE'])['SOLD PRICE']
+        .mean()
+        .reset_index()
+    )
+
+    comparison = age_role_price.merge(age_price, on='AGE')
+
+    comparison.columns = [
+        'AGE', 'PLAYING ROLE',
+        'SOLD_PRICE_AGE_ROLE',
+        'SOLD_PRICE_AGE'
+    ]
+
+    comparison['Change'] = (
+        (comparison['SOLD_PRICE_AGE_ROLE'] - comparison['SOLD_PRICE_AGE'])
+        / comparison['SOLD_PRICE_AGE']
+    )
+
+    return age_price, age_role_price, comparison
+
 
 # ---------------------------------------------------------
-# 🎨 PLOTS + saving as PNG
+# 🎨 Generic Plot Saver
 # ---------------------------------------------------------
+def save_plot(fig, filename, output_path):
+    full_path = os.path.join(output_path, filename)
+    fig.savefig(full_path, bbox_inches='tight', dpi=300)
+    plt.close(fig)
+    logging.info(f"Saved: {filename} 📊")
 
-# 1 — Barplot: Age vs Avg Sold Price
-plt.figure(figsize=(8,5))
-sns.barplot(x='AGE', y='SOLD PRICE', data=Soldprice_by_age)
-plt.title("Average Sold Price by Age")
-plt.savefig(os.path.join(output_path, "avg_sold_price_by_age.png"))
-plt.close()
 
-# 2 — Barplot: Age + Role
-plt.figure(figsize=(10,6))
-sns.barplot(x='AGE', y='SOLD_PRICE_AGE_ROLE', hue='PLAYING ROLE',
-            data=Soldprice_Comparison)
-plt.title("Sold Price by Age & Playing Role")
-plt.savefig(os.path.join(output_path, "sold_price_age_role.png"))
-plt.close()
+# ---------------------------------------------------------
+# 🎨 Plot Functions
+# ---------------------------------------------------------
+def plot_all(df, age_price, comparison, output_path):
 
-# 3 — Histogram
-plt.figure(figsize=(7,5))
-plt.hist(ipl_auction_df['SOLD PRICE'], bins=20)
-plt.title("Sold Price Distribution")
-plt.savefig(os.path.join(output_path, "sold_price_histogram.png"))
-plt.close()
+    # 1️⃣ Barplot
+    fig = plt.figure(figsize=(8, 5))
+    sns.barplot(x='AGE', y='SOLD PRICE', data=age_price)
+    plt.title("Average Sold Price by Age")
+    save_plot(fig, "avg_price_age.png", output_path)
 
-# 4 — KDE (distplot replacement)
-plt.figure(figsize=(7,5))
-sns.kdeplot(ipl_auction_df['SOLD PRICE'], fill=True)
-plt.title("Price Density")
-plt.savefig(os.path.join(output_path, "sold_price_kde.png"))
-plt.close()
+    # 2️⃣ Age + Role
+    fig = plt.figure(figsize=(10, 6))
+    sns.barplot(
+        x='AGE', y='SOLD_PRICE_AGE_ROLE',
+        hue='PLAYING ROLE', data=comparison
+    )
+    plt.title("Sold Price by Age & Role")
+    save_plot(fig, "age_role.png", output_path)
 
-# 5 — Captaincy comparison
-plt.figure(figsize=(7,5))
-sns.kdeplot(
-    ipl_auction_df[ipl_auction_df['CAPTAINCY EXP'] == 1]['SOLD PRICE'],
-    fill=True, label='Captaincy Exp'
-)
-sns.kdeplot(
-    ipl_auction_df[ipl_auction_df['CAPTAINCY EXP'] == 0]['SOLD PRICE'],
-    fill=True, label='No Captaincy Exp'
-)
-plt.legend()
-plt.title("Captaincy Experience vs Sold Price")
-plt.savefig(os.path.join(output_path, "captaincy_vs_price.png"))
-plt.close()
+    # 3️⃣ Histogram
+    fig = plt.figure(figsize=(7, 5))
+    sns.histplot(df['SOLD PRICE'], bins=20, kde=True)
+    plt.title("Price Distribution")
+    save_plot(fig, "histogram.png", output_path)
 
-# 6 — Boxplot
-plt.figure(figsize=(10,6))
-sns.boxplot(x='PLAYING ROLE', y='SOLD PRICE', data=ipl_auction_df)
-plt.title("Sold Price by Playing Role")
-plt.savefig(os.path.join(output_path, "boxplot_price_by_role.png"))
-plt.close()
+    # 4️⃣ KDE Captaincy
+    fig = plt.figure(figsize=(7, 5))
+    sns.kdeplot(
+        df[df['CAPTAINCY EXP'] == 1]['SOLD PRICE'],
+        fill=True, label='Captain'
+    )
+    sns.kdeplot(
+        df[df['CAPTAINCY EXP'] == 0]['SOLD PRICE'],
+        fill=True, label='Non-Captain'
+    )
+    plt.legend()
+    plt.title("Captaincy Impact")
+    save_plot(fig, "captaincy.png", output_path)
 
-# 7 — Scatter + Regression (Batsmen)
-ipl_batsman_df = ipl_auction_df[
-    ipl_auction_df['PLAYING ROLE'] == 'Batsman'
-]
+    # 5️⃣ Boxplot
+    fig = plt.figure(figsize=(10, 6))
+    sns.boxplot(x='PLAYING ROLE', y='SOLD PRICE', data=df)
+    plt.title("Role vs Price")
+    save_plot(fig, "boxplot.png", output_path)
 
-plt.figure(figsize=(7,5))
-sns.regplot(x='SIXERS', y='SOLD PRICE', data=ipl_batsman_df)
-plt.title("Sixers vs Sold Price (Batsmen)")
-plt.savefig(os.path.join(output_path, "sixers_vs_price_batsmen.png"))
-plt.close()
+    # 6️⃣ Regression (Batsmen)
+    batsman = df[df['PLAYING ROLE'] == 'Batsman']
+    fig = plt.figure(figsize=(7, 5))
+    sns.regplot(x='SIXERS', y='SOLD PRICE', data=batsman)
+    plt.title("Sixers vs Price")
+    save_plot(fig, "regression.png", output_path)
 
-# 8 — Pairplot
-influential_features = ['SR-B', 'AVE', 'SIXERS', 'SOLD PRICE']
-sns.pairplot(ipl_auction_df[influential_features])
-plt.savefig(os.path.join(output_path, "pairplot_features.png"))
-plt.close()
+    # 7️⃣ Pairplot
+    features = ['SR-B', 'AVE', 'SIXERS', 'SOLD PRICE']
+    pairplot = sns.pairplot(df[features])
+    pairplot.savefig(os.path.join(output_path, "pairplot.png"))
+    plt.close()
+    logging.info("Saved: pairplot 📊")
 
-# 9 — Correlation Heatmap
-plt.figure(figsize=(7,5))
-sns.heatmap(
-    ipl_auction_df[influential_features].corr(),
-    annot=True
-)
-plt.title("Correlation Heatmap")
-plt.savefig(os.path.join(output_path, "correlation_heatmap.png"))
-plt.close()
+    # 8️⃣ Heatmap
+    fig = plt.figure(figsize=(7, 5))
+    sns.heatmap(df[features].corr(), annot=True)
+    plt.title("Correlation Heatmap")
+    save_plot(fig, "heatmap.png", output_path)
 
-print("🎉 All graphs generated & saved in:", output_path)
+
+# ---------------------------------------------------------
+# 🚀 MAIN PIPELINE
+# ---------------------------------------------------------
+def main(file_path):
+
+    output_path = create_output_folder()
+
+    df = load_data(file_path)
+    inspect_data(df)
+
+    df = preprocess(df)
+
+    age_price, age_role_price, comparison = create_grouped_data(df)
+
+    plot_all(df, age_price, comparison, output_path)
+
+    logging.info(f"\n🎉 All plots saved at: {output_path}")
+
+
+# ---------------------------------------------------------
+# ▶️ RUN
+# ---------------------------------------------------------
+if __name__ == "__main__":
+    file_path = r"YOUR_FILE_PATH_HERE"
+    main(file_path)
