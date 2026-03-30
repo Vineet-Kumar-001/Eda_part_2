@@ -20,6 +20,9 @@ ipl_auction_df = pd.read_csv(file_path)
 # ---------------------------------------------------------
 print(ipl_auction_df.info())
 print(ipl_auction_df.head())
+print(ipl_auction_df.describe())
+print(ipl_auction_df.isnull().sum())
+
 
 # ---------------------------------------------------------
 # 📌 Clean a column
